@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import faulthandler
+import os
+import platform
 import queue
 import threading
 import sys
@@ -11,11 +14,31 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+_STARTUP_LOG = None
+if log_name := os.getenv("HIX_STARTUP_LOG"):
+    try:
+        _STARTUP_LOG = open(log_name, "x", encoding="utf-8", buffering=1)
+    except OSError:
+        pass
+    else:
+        faulthandler.enable(_STARTUP_LOG)
+
+
+def log_startup(message):
+    if _STARTUP_LOG:
+        print(message, file=_STARTUP_LOG, flush=True)
+
+
+log_startup("Loading conversion engine")
 import engine as E
+log_startup("Conversion engine imported")
 
 UI_FONT = {"darwin": "Helvetica Neue", "win32": "Segoe UI"}.get(sys.platform, "Sans")
 
 try:
+    # Native tkdnd is optional; use Tk's file picker on Intel Macs.
+    if sys.platform == "darwin" and platform.machine().lower() == "x86_64":
+        raise ImportError("Using standard Tk on Intel macOS")
     from tkinterdnd2 import DND_FILES, TkinterDnD
     HAS_DND = True
 except ImportError:
@@ -423,6 +446,7 @@ def _image_exts() -> set:
 
 def main():
     global HAS_DND
+    log_startup("Creating GUI, drag and drop: " + str(HAS_DND))
     try:
         root = TkinterDnD.Tk() if HAS_DND else tk.Tk()
     except (RuntimeError, tk.TclError):
@@ -433,9 +457,11 @@ def main():
             tk._default_root.destroy()
         HAS_DND = False
         root = tk.Tk()
+    log_startup("GUI root created")
     if len(sys.argv) == 3 and sys.argv[1] == "--smoke":
         root.withdraw()
         app = App(root)
+        log_startup("GUI constructed; checking engine and subtitle conversion")
         try:
             with tempfile.TemporaryDirectory(prefix="hix-gui-smoke-") as tmp:
                 folder = Path(tmp)
