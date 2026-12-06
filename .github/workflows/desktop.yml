@@ -1,0 +1,71 @@
+name: Build native Hix Converter apps
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-latest, asset: windows-x64.zip, arch: x86_64}
+          - {runner: ubuntu-22.04, asset: linux-x64.tar.gz, arch: x86_64}
+          - {runner: macos-15-intel, asset: macos-intel.zip, arch: x86_64}
+          - {runner: macos-15, asset: macos-apple-silicon.zip, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      ASSET: ${{ matrix.asset }}
+      EXPECTED_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libtk8.6 libxft2
+      - name: Verify architecture and Tk
+        run: python -c "import os, platform, tkinter; arch=platform.machine().lower().replace('amd64','x86_64').replace('aarch64','arm64'); assert arch==os.environ['EXPECTED_ARCH'], arch; print(tkinter.TkVersion)"
+      - run: python -m pip install --prefer-binary -r requirements-desktop.txt -r requirements-build.txt
+      - run: python prepare_desktop.py
+      - run: python -m PyInstaller --noconfirm HixConverter.spec
+      - name: Launch and package the Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath 'dist/Hix Converter/Hix Converter.exe' -ArgumentList '--smoke gui-smoke.txt' -PassThru
+          if (-not $proc.WaitForExit(150000)) { $proc.Kill(); throw 'GUI smoke timed out' }
+          if ($proc.ExitCode -ne 0) { throw 'GUI smoke failed' }
+          if (-not (Get-Content gui-smoke.txt | Select-String 'GUI smoke passed')) { throw 'GUI smoke marker missing' }
+          Compress-Archive -LiteralPath 'dist/Hix Converter' -DestinationPath "HixConverter-v2.0.0-$env:ASSET"
+      - name: Launch and package the Linux app
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          timeout 150 xvfb-run -a 'dist/Hix Converter/Hix Converter' --smoke gui-smoke.txt
+          grep -F 'GUI smoke passed' gui-smoke.txt
+          tar -C dist -czf "HixConverter-v2.0.0-$ASSET" 'Hix Converter'
+      - name: Launch and package the macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          'dist/Hix Converter.app/Contents/MacOS/Hix Converter' --smoke gui-smoke.txt &
+          gui=$!
+          (sleep 150; kill "$gui" 2>/dev/null || true) &
+          timer=$!
+          if ! wait "$gui"; then kill "$timer" 2>/dev/null || true; exit 1; fi
+          kill "$timer" 2>/dev/null || true
+          grep -F 'GUI smoke passed' gui-smoke.txt
+          codesign --verify --deep --strict 'dist/Hix Converter.app'
+          ditto -c -k --sequesterRsrc --keepParent 'dist/Hix Converter.app' "HixConverter-v2.0.0-$ASSET"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.runner }}
+          path: HixConverter-v2.0.0-${{ matrix.asset }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
