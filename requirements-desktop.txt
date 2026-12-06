@@ -1,0 +1,17 @@
+Pillow
+pillow-heif
+pypdf
+pypdfium2
+pandas
+openpyxl
+odfpy
+PyYAML
+tabulate
+pyarrow
+trimesh
+numpy
+lxml
+pysubs2
+tkinterdnd2
+defusedxml
+networkx
