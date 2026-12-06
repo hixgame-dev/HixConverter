@@ -2,7 +2,7 @@ name: Build native Hix Converter apps
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/desktop.yml']
+    paths: ['.github/workflows/desktop.yml', 'app.py', 'engine.py', 'HixConverter.spec']
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,10 +28,16 @@ jobs:
           python-version: '3.14'
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb xauth libtk8.6 libxft2
-      - name: Verify architecture and Tk
+      - name: Check architecture and Tk
         run: python -c "import os, platform, tkinter; arch=platform.machine().lower().replace('amd64','x86_64').replace('aarch64','arm64'); assert arch==os.environ['EXPECTED_ARCH'], arch; print(tkinter.TkVersion)"
       - run: python -m pip install --prefer-binary -r requirements-desktop.txt -r requirements-build.txt
       - run: python prepare_desktop.py
+      - name: Check source startup on Intel macOS
+        if: matrix.runner == 'macos-15-intel'
+        run: |
+          export HIX_STARTUP_LOG="$RUNNER_TEMP/hix-source.log"
+          python app.py --smoke source-smoke.txt || { cat "$HIX_STARTUP_LOG" || true; exit 1; }
+          grep -F 'GUI smoke passed' source-smoke.txt
       - run: python -m PyInstaller --noconfirm HixConverter.spec
       - name: Launch and package the Windows app
         if: runner.os == 'Windows'
@@ -53,11 +59,19 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
+          export HIX_STARTUP_LOG="$RUNNER_TEMP/hix-startup.log"
           'dist/Hix Converter.app/Contents/MacOS/Hix Converter' --smoke gui-smoke.txt &
           gui=$!
           (sleep 150; kill "$gui" 2>/dev/null || true) &
           timer=$!
-          if ! wait "$gui"; then kill "$timer" 2>/dev/null || true; exit 1; fi
+          if ! wait "$gui"; then
+            kill "$timer" 2>/dev/null || true
+            cat "$HIX_STARTUP_LOG" || true
+            for report in "$HOME"/Library/Logs/DiagnosticReports/Hix*; do
+              if [ -f "$report" ]; then head -c 18000 "$report"; fi
+            done
+            exit 1
+          fi
           kill "$timer" 2>/dev/null || true
           grep -F 'GUI smoke passed' gui-smoke.txt
           codesign --verify --deep --strict 'dist/Hix Converter.app'
