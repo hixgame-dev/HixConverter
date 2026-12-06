@@ -1,6 +1,14 @@
 # Hix Converter
 
 A local desktop file converter for Windows, macOS and Linux. Add files, search for an output format, choose a destination, and convert. Original files are not overwritten. No account or cloud conversion service is required.
+## Install CLI + MCP with one prompt
+
+Copy this into Codex or Hermes on the computer where you want to use Hix Converter. No desktop app is needed.
+
+```text
+Install the Hix Converter CLI and MCP for me from https://github.com/hixgame-dev/HixConverter. Clone the official repository or reuse a clean checkout of it, detect the OS and CPU where you run, and use native 64-bit Python 3.11 or newer. From the repo root, run agent/install.py with codex or hermes (whichever client I am using), first with --plan and then without it. Run the CLI command printed by the installer with formats png, and verify that the local MCP exposes list_formats and convert_file. Report the result and tell me if I need to restart the client. Do not install the desktop app, use admin privileges, or overwrite unrelated settings.
+```
+
 
 ## Download the desktop app
 
